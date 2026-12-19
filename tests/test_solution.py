@@ -73,9 +73,6 @@ class RankingTests(unittest.TestCase):
         result = dict(top_ten(frame, np.ones(13)).iter_rows())
         self.assertEqual(result, {"a": "0 1 2 3 4 5 6 7 8 9", "b": "-1"})
 
-    @unittest.skipUnless(
-        (Path(__file__).resolve().parents[1] / "models").exists(), "Требуются веса v5"
-    )
     def test_prediction_with_short_catalog(self):
         with TemporaryDirectory() as temp:
             path = Path(temp)

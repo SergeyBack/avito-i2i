@@ -25,5 +25,3 @@ catboost_info/
 *.tar.gz
 .mypy_cache/
 .coverage
-
-/models/
