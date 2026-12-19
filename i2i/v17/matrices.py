@@ -20,6 +20,8 @@ TARGET = "target"
 
 @dataclass(frozen=True)
 class Shard:
+    """Один файл кандидатов за определённый день с числом строк и контрольной суммой."""
+
     day: int
     path: Path
     digest: str
@@ -27,7 +29,10 @@ class Shard:
 
 
 class Corpus:
+    """Чтение полных групп кандидатов и разметки по дням без загрузки всего набора в память."""
+
     def __init__(self, base, days):
+        """Собрать список непустых файлов и проверить, что схема признаков совпадает для всех дат."""
         self.base = Path(base)
         self.days = tuple(days)
         self.shards = []
@@ -63,12 +68,14 @@ class Corpus:
         self._truth = {}
 
     def meta(self, day, k):
+        """Проверить хеш и прочитать таблицу с последовательностями или целями указанного дня."""
         p = self.base / f"d{day}" / k
         if self.manifests[day]["hashes"].get(k) != sha(p):
             raise ValueError(f"manifest verification failed for {p}")
         return pl.read_parquet(p)
 
     def truth(self, day):
+        """Загрузить и закешировать все уникальные целевые пары дня до ограничения кандидатами."""
         if day not in self._truth:
             data = self.meta(day, "truth.parquet").select(KEY)
             if data.select(KEY).n_unique() != len(data):
@@ -77,6 +84,7 @@ class Corpus:
         return self._truth[day]
 
     def read(self, s, *, labeled):
+        """Проверить файл, добавить признаки списка и при необходимости присоединить метки."""
         if sha(s.path) != s.digest:
             raise ValueError(f"shard SHA differs: {s.path}")
         f = pl.read_parquet(s.path).sort([REQUEST, ITEM])
@@ -94,6 +102,7 @@ class Corpus:
         return f
 
     def contract(self):
+        """Вернуть даты, схему и хеши, определяющие обучающую выборку."""
         return {
             "days": list(self.days),
             "rows": self.rows,
@@ -103,11 +112,13 @@ class Corpus:
 
 
 def float_features(frame, names, *, order="c"):
+    """Собрать матрицу float32 с порядком столбцов, заданным моделью."""
     f = frame.select([X(n).cast(pl.Float32) for n in names])
     return f.to_numpy(order=order)
 
 
 def contiguous(req):
+    """Найти границы групп и отклонить запросы, разбитые на несмежные блоки."""
     stops = np.r_[0, np.flatnonzero(req[1:] != req[:-1]) + 1, len(req)]
     if len(set(req[stops[:-1]].tolist())) != len(stops) - 1:
         raise ValueError("groups not contiguous")

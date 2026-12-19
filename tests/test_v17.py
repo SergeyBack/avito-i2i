@@ -14,12 +14,16 @@ from i2i.v17.protocol import HISTORICAL
 
 
 class V17Tests(unittest.TestCase):
+    """Проверки воспроизводимости ранжирования и временных границ."""
+
     def test_weights_cannot_cross_cutoffs(self):
+        """Отклонить подмену исторических весов финальными и наоборот."""
         for name, days in [("historical", FINAL), ("final", HISTORICAL)]:
             with self.assertRaisesRegex(ValueError, "окно обучения"):
                 load_models(MODELS / name, days)
 
     def test_day_boundary_and_catalog(self):
+        """Проверить, что будущие контакты и объявления не попадают в историю и каталог."""
         t = -DAY_US
         history = events(
             [
@@ -44,6 +48,7 @@ class V17Tests(unittest.TestCase):
         self.assertEqual(truth.rows(), [("r_1_10", 11)])
 
     def test_candidate_recall_precedes_network(self):
+        """Отличить полноту исходного списка от полноты после перестановки сетью."""
         pool = pl.DataFrame(
             {REQUEST: ["q"] * 101, ITEM: list(range(101)), "source_rrf": list(range(101))}
         )
@@ -58,6 +63,7 @@ class V17Tests(unittest.TestCase):
         self.assertEqual(results["ndcg@10"], 0.5)
 
     def test_future_events_do_not_change_top_ten(self):
+        """Проверить повторяемость и неизменность выдачи при добавлении событий после отсечения."""
         with TemporaryDirectory() as temp:
             path = Path(temp)
             items = pl.DataFrame({ITEM: list(range(10, 26))}, schema={ITEM: pl.Int32}).with_columns(
@@ -78,6 +84,7 @@ class V17Tests(unittest.TestCase):
             out = path / "answer.csv"
 
             def predict(extra):
+                """Пересобрать историю с дополнительными событиями и прочитать результат полного запуска."""
                 events(rows + extra).join(items, on=ITEM).write_parquet(path / "history.parquet")
                 run(path, out)
                 return pl.read_csv(out)["item_ids"].item().split()

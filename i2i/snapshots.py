@@ -6,6 +6,7 @@ REQUEST = ["request_id", "user_id", "anchor_item_id", "anchor_view_offset_us"]
 
 
 def source(data: Path, name: str, required: list[str]) -> pl.LazyFrame:
+    """Проверить схему Parquet и вернуть ленивую выборку обязательных полей."""
     table = pl.scan_parquet(data / f"{name}.parquet")
     missing = set(required) - set(table.collect_schema().names())
     if missing:
@@ -14,6 +15,7 @@ def source(data: Path, name: str, required: list[str]) -> pl.LazyFrame:
 
 
 def read_requests(data: Path, extra: bool) -> pl.DataFrame:
+    """Загрузить запросы и отклонить дубли ID и опорные просмотры за границей истории."""
     name = "requests_extra" if extra else "requests"
     requests = source(data, name, REQUEST).collect()
     if requests["request_id"].n_unique() != requests.height:

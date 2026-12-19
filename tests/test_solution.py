@@ -13,6 +13,7 @@ from i2i.validation import metrics
 
 
 def events(rows):
+    """Собрать события с теми же типами идентификаторов и времени, что и в исходных данных."""
     return pl.DataFrame(
         rows,
         orient="row",
@@ -26,6 +27,7 @@ def events(rows):
 
 
 def catalog():
+    """Создать каталог с альтернативами в двух регионах."""
     return pl.DataFrame(
         {
             "item_id": [10, 11, 12, 13, 14],
@@ -43,7 +45,10 @@ def catalog():
 
 
 class RankingTests(unittest.TestCase):
+    """Проверки разметки, метрик и итоговой выдачи."""
+
     def test_full_idcg_and_missed_request(self):
+        """Проверить учёт пропущенной цели в IDCG и запроса без выдачи в среднем."""
         truth = pl.DataFrame({"request_id": ["a", "a", "b"], "item_id": [11, 12, 14]})
         ranking = pl.DataFrame({"request_id": ["a"], "item_id": [11]})
         result = metrics(truth, ranking)
@@ -51,6 +56,7 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(result["recall@100"], 0.25)
 
     def test_contact_window_and_exclusions(self):
+        """Проверить границы суток, исключение опоры, другого региона и прошлого контакта."""
         message = "first_text_message"
         history = events(
             [
@@ -70,6 +76,7 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(truth.rows(), [("r_1_10", 11)])
 
     def test_ties_and_limit_per_request(self):
+        """Проверить выбор меньшего ID при равенстве оценок и отдельный лимит для каждого запроса."""
         frame = pl.DataFrame(
             {"request_id": ["a"] * 12 + ["b"], "item_id": list(range(11, -1, -1)) + [-1]}
         )
@@ -77,6 +84,7 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(result, {"a": "0 1 2 3 4 5 6 7 8 9", "b": "-1"})
 
     def test_prediction_with_short_catalog(self):
+        """Проверить короткую выдачу и отклонение повторного контакта валидатором."""
         with TemporaryDirectory() as temp:
             path = Path(temp)
             catalog().write_parquet(path / "catalog.parquet")
@@ -114,6 +122,7 @@ class RankingTests(unittest.TestCase):
 
 
 def extra_data(path, mixed):
+    """Создать набор с пустым запросом и при необходимости добавить обычный запрос."""
     items = catalog().filter(pl.col("item_id").is_in([10, 11] if mixed else [10]))
     items.write_parquet(path / "catalog.parquet")
     rows = [(1, 10, -5, "view")]
@@ -136,7 +145,10 @@ def extra_data(path, mixed):
 
 
 class ExtraTests(unittest.TestCase):
+    """Проверки пустых ответов и сохранности предыдущего файла."""
+
     def test_only_anchor(self):
+        """Проверить пустой ответ, когда в каталоге есть только опора."""
         with TemporaryDirectory() as temp:
             path = Path(temp)
             extra_data(path, False)
@@ -146,6 +158,7 @@ class ExtraTests(unittest.TestCase):
             self.assertEqual(pl.read_csv(answer).rows(), [("r_1_10", "")])
 
     def test_all_contacted_and_nonempty_in_same_batch(self):
+        """Проверить порядок строк при соседстве пустого и непустого ответов."""
         with TemporaryDirectory() as temp:
             path = Path(temp)
             extra_data(path, True)
@@ -156,6 +169,7 @@ class ExtraTests(unittest.TestCase):
             )
 
     def test_missing_predictions_cannot_replace_previous_file(self):
+        """Проверить сохранность предыдущего файла при потере допустимых кандидатов."""
         from i2i.check import publish
 
         with TemporaryDirectory() as temp:

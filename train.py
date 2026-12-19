@@ -8,6 +8,7 @@ from i2i.v17.setchoice import train
 
 
 def main():
+    """Собрать семь временных срезов и сохранить три сети с порогами квантования."""
     parser = argparse.ArgumentParser(description="Собрать семь срезов и обучить три сети SetChoice")
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--output", type=Path, default=Path("output/training"))

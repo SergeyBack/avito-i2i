@@ -9,6 +9,7 @@ x = pl.col
 
 
 def _trim(matrix, limit):
+    """Оставить в каждой строке разреженной матрицы до limit сильнейших связей на месте."""
     matrix.eliminate_zeros()
     rows = np.flatnonzero(np.diff(matrix.indptr) > limit)
     for row in rows:
@@ -26,6 +27,10 @@ def _trim(matrix, limit):
 
 
 def graph_pool(events, queries, personal):
+    """Найти объявления через общие интересы покупателей в одной микрокатегории и регионе.
+
+    Возвращает силу связи, оценку с поправкой на популярность и ранг для каждого кандидата.
+    """
     schema = {
         "qid": queries.schema["qid"],
         "item_id": events.schema["item_id"],

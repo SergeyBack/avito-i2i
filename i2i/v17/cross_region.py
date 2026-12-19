@@ -19,6 +19,7 @@ DETAILS = (
 
 
 def edges(past: pl.DataFrame) -> pl.DataFrame:
+    """Свести прошлые взаимодействия к одной строке на покупателя и объявление."""
 
     return (
         past.filter(pl.col(TIME) < 0)
@@ -34,6 +35,7 @@ def edges(past: pl.DataFrame) -> pl.DataFrame:
 
 
 def coordinates(frame: pl.DataFrame):
+    """Построить индексы разреженной матрицы и веса связей с учётом давности и частоты."""
     buyers, row = np.unique(frame[USER].to_numpy(), return_inverse=True)
     items, col = np.unique(frame[ITEM].to_numpy(), return_inverse=True)
     degree = np.bincount(row, minlength=len(buyers))
@@ -51,6 +53,7 @@ def coordinates(frame: pl.DataFrame):
 
 
 def _top_indices(ids: np.ndarray, values: np.ndarray, limit: int) -> np.ndarray:
+    """Вернуть индексы лучших оценок, учитывая равенство на границе отбора."""
     if len(values) > limit:
         cut = np.partition(values, len(values) - limit)[-limit]
         sure = np.flatnonzero(values > cut)
@@ -75,6 +78,10 @@ def cross_region(
     region_peers: int = 1250,
     return_depth: int = 280,
 ) -> pl.DataFrame:
+    """Найти похожих покупателей по всей микрокатегории и собрать варианты в регионе опоры.
+
+    Для уже включённых в admitted объявлений сохраняются и сигналы за пределами return_depth.
+    """
 
     schema = {
         REQUEST: pl.String,
@@ -108,6 +115,7 @@ def cross_region(
     assert np.array_equal(action.indices, favorite.indices)
     assert np.array_equal(action.indices, message.indices)
 
+    # Общие интересы считаем по всей категории. Регион ограничивает только выбор объявлений.
     regional = catalog.select(ITEM, "region_id").sort(ITEM)
     reg_ids = regional[ITEM].to_numpy()
     cp = np.searchsorted(i, reg_ids)

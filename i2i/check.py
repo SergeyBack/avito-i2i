@@ -12,6 +12,7 @@ MAX_BYTES = 5_000_000
 
 
 def _read_answer(path: Path) -> pl.DataFrame:
+    """Прочитать CSV и проверить заголовок, уникальность запросов и формат списков ID."""
     ids, lists = [], []
     with path.open(encoding="utf-8", newline="") as stream:
         if stream.readline().rstrip("\r\n") != "request_id,item_ids":
@@ -37,11 +38,13 @@ def _read_answer(path: Path) -> pl.DataFrame:
 
 
 def _reject(rows: pl.DataFrame, message: str) -> None:
+    """Сообщить число нарушений и привести пример проблемного запроса."""
     if rows.height:
         raise ValueError(f"{message} ({rows.height}), пример {rows['request_id'][0]}")
 
 
 def _check_short(short: pl.DataFrame, catalog: pl.DataFrame, sent: pl.DataFrame) -> None:
+    """Проверить, что короткий список содержит все доступные покупателю варианты."""
     if short.is_empty():
         return
     sizes = catalog.group_by(GROUP).len(name="size")
@@ -58,6 +61,7 @@ def _check_short(short: pl.DataFrame, catalog: pl.DataFrame, sent: pl.DataFrame)
 
 
 def _check(data: Path, answer: Path, extra: bool) -> dict:
+    """Сверить запросы и рекомендации с каталогом и историей до момента прогноза."""
     size = answer.stat().st_size
     if not extra and size > MAX_BYTES:
         raise ValueError("Размер основного CSV превышает 5 МБ")
@@ -108,6 +112,7 @@ def _check(data: Path, answer: Path, extra: bool) -> dict:
 
 
 def check(data: Path, answer: Path, extra: bool = False) -> dict:
+    """Вернуть статистику и SHA-256 проверенного файла или сообщить о нарушении через ValueError."""
     try:
         return _check(data, answer, extra)
     except (OSError, csv.Error, pl.exceptions.PolarsError) as error:
@@ -115,11 +120,13 @@ def check(data: Path, answer: Path, extra: bool = False) -> dict:
 
 
 def publish(data, output, extra, requests, results, directory):
+    """Восстановить порядок запросов и заменить выходной файл только после проверки временного CSV."""
     ranked = (
         pl.concat(results)
         if results
         else pl.DataFrame(schema={"request_id": pl.String, "item_ids": pl.String})
     )
+    # Для запроса без кандидатов нужна строка с пустым полем. Валидатор сверит её с каталогом.
     result = (
         requests.select("request_id")
         .join(ranked, on="request_id", how="left", validate="1:1", maintain_order="left")

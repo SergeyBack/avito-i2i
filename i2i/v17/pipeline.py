@@ -24,6 +24,7 @@ FINAL = (8, 7, 6, 5, 4, 3, 2)
 
 
 def load_models(directory, days):
+    """Проверить файлы и даты обучения, загрузить пороги и три сети SetChoice на CPU."""
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "1")))
     verify(directory, json.loads((directory / "checksums.json").read_text()))
     metadata = json.loads((directory / "quantiles.json").read_text())
@@ -44,6 +45,7 @@ def load_models(directory, days):
 
 
 def features(history, catalog, queries, prior):
+    """Найти допустимых кандидатов и добавить признаки ALS по событиям строго до отсечения."""
     past = history.filter(c(TIME) < 0)
     pool = build_union(past, catalog, queries, prior=prior)
     if pool.is_empty():
@@ -52,12 +54,14 @@ def features(history, catalog, queries, prior):
 
 
 def rank(frame, sequence, models):
+    """Оценить целые списки тремя сетями и отсортировать кандидатов по среднему логиту."""
     names, thresholds, nets = models
     traces = {
         request: seq if all(v is not None for v in seq) else [[], [], [], [], []]
         for request, *seq in sequence.select(REQUEST, *SEQUENCE).iter_rows()
     }
     parts = []
+    # Делим по запросам, иначе средние признаки и контекст списка зависели бы от границы пакета.
     groups = frame.select(REQUEST).unique(maintain_order=True).with_row_index("group")
     numbered = frame.join(groups, on=REQUEST, validate="m:1", maintain_order="left")
     for block in numbered.with_columns(chunk=c("group") // 192).partition_by(
@@ -74,16 +78,22 @@ def rank(frame, sequence, models):
 
 
 def ordered(scores):
+    """Отсортировать по убыванию оценки и возрастанию знакового item_id при равенстве."""
     return scores.sort([REQUEST, "score", ITEM], descending=[False, True, False])
 
 
 def top_ten(ranked):
+    """Собрать первые десять ID каждого упорядоченного списка в строку для CSV."""
     return ranked.group_by(REQUEST).agg(
         c(ITEM).head(10).cast(pl.String).str.join(" ").alias("item_ids")
     )
 
 
 def run(data, output, extra=False, models=None):
+    """Рассчитать выдачу из исходных Parquet по одной микрокатегории за раз.
+
+    После проверки записывает CSV по пути output и возвращает статистику с SHA-256.
+    """
     started = perf_counter()
     ensemble = load_models(models or MODELS / "final", FINAL)
     requests = read_requests(data, extra)

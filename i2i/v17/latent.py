@@ -35,6 +35,8 @@ COMPETITION = ("als_dot", "als_cos", "als_recent_cos", "als_history_max", "als_w
 
 @dataclass(frozen=True)
 class Factors:
+    """Индексы покупателей и объявлений, их векторы ALS и размер аудитории объявлений."""
+
     users: np.ndarray
     items: np.ndarray
     uf: np.ndarray
@@ -43,6 +45,7 @@ class Factors:
 
 
 def fit(past: pl.DataFrame) -> Factors:
+    """Обучить 48-мерные факторы ALS на прошлом одной микрокатегории по всем регионам."""
     if past.filter(X(TIME) < 0)[MICRO].n_unique() != 1:
         raise ValueError("ALS fits one complete microcategory across all its regions")
     h = edges(past)
@@ -63,17 +66,20 @@ def fit(past: pl.DataFrame) -> Factors:
 
 
 def unit(x):
+    """Нормировать каждую строку по евклидовой норме, оставляя нулевые векторы нулевыми."""
     norm = np.linalg.norm(x, axis=-1, keepdims=True)
     return np.divide(x, norm, out=np.zeros_like(x), where=norm > 0)
 
 
 def locate(ids, keys):
+    """Найти позиции ключей в отсортированном массиве ID и вернуть −1 для неизвестных ключей."""
     idx = np.searchsorted(ids, keys)
     safe = np.minimum(idx, len(ids) - 1)
     return np.where((idx < len(ids)) & (ids[safe] == keys), idx, -1)
 
 
 def _rank(a, ids):
+    """Вернуть ранги с единицы в исходном порядке кандидатов."""
     order = np.lexsort((ids, -a))
     out = np.empty(len(order), dtype=np.float32)
     out[order] = np.arange(1, len(order) + 1, dtype=np.float32)
@@ -81,6 +87,7 @@ def _rank(a, ids):
 
 
 def _metrics(model, nf, ui, pi, history, recent_weights, candidates):
+    """Вычислить сходство кандидатов с покупателем, опорой и недавно просмотренными объявлениями."""
     cf = model.itf[candidates]
     cn = nf[candidates]
     fu = model.uf[ui]
@@ -121,6 +128,10 @@ def _metrics(model, nf, ui, pi, history, recent_weights, candidates):
 
 
 def enrich(pool, past, catalog, queries, prior, model, *, aux_count=150):
+    """Добавить признаки ALS и относительные ранги без изменения исходных пар и их порядка.
+
+    До aux_count дополнительных объявлений участвуют только в расчёте позиций и отставаний от лидера.
+    """
 
     if aux_count < 0:
         raise ValueError("aux_count must be nonnegative")
@@ -218,6 +229,7 @@ def enrich(pool, past, catalog, queries, prior, model, *, aux_count=150):
                     )
                 take = np.lexsort((model.items[opts], -values))[:aux_count]
                 auxiliary = opts[take]
+        # Дополнительные конкуренты влияют на ранги. После расчёта оставляем исходные len(oi) строк.
         full = np.concatenate((oi, auxiliary))
         cf = _metrics(model, uf_norm, ui, pi, hi, w, full)
         rel = []

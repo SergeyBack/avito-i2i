@@ -10,12 +10,17 @@ from .protocol import compact, save_json, sha
 
 
 def split(events, day, contacts):
+    """Разделить события относительно начала суток T−day и построить допустимые цели.
+
+    Время в возвращаемой истории отсчитывается от границы среза в микросекундах.
+    """
     cutoff = -day * DAY_US
     past = events.filter(c(TIME) < cutoff).with_columns(c(TIME) - cutoff)
     future = events.filter(c(TIME).is_between(cutoff, cutoff + DAY_US, closed="left")).with_columns(
         c(TIME) - cutoff
     )
     catalog = latest_catalog(past.lazy()).collect(engine="streaming")
+    # Первое сообщение на самой границе уже может быть целью. Оно ещё не блокирует объявление.
     prior = contacts.filter(c(TIME) < cutoff).select(USER, ITEM)
     anchors = mature_queries(past, catalog)
     truth = labels(future, catalog, anchors, prior)
@@ -25,6 +30,7 @@ def split(events, day, contacts):
 
 
 def folds(data, days):
+    """По очереди подготовить полные списки, последовательности и цели для каждой категории и даты."""
     raw = pl.scan_parquet(data / "history.parquet")
     contacts = (
         raw.filter(c("event_type") == MSG)
@@ -46,6 +52,7 @@ def folds(data, days):
 
 
 def build(data, root, days):
+    """Записать обучающие пары по категориям и сохранить контрольные суммы файлов каждого дня."""
     parts = {d: [] for d in days}
     for cat, day, pool, seq, truth in folds(data, days):
         directory = root / f"d{day}"
@@ -74,11 +81,13 @@ def build(data, root, days):
 
 
 def evaluate(data, models):
+    """Сравнить порядок RRF и результат SetChoice на одних и тех же целях T−1."""
     truth, sources, ranked = [], [], []
     for _, _, pool, seq, targets in folds(data, [1]):
         truth.append(targets)
         if pool.is_empty():
             continue
+        # Recall генератора измеряем до перестановки. Сети передаём весь список, включая позиции за сотой.
         initial = pool.sort([REQUEST, "source_rrf", ITEM], descending=[False, True, False])
         sources.append(initial.select(KEY).group_by(REQUEST).head(100))
         ranked.append(rank(pool, seq, models).select(KEY).group_by(REQUEST).head(100))

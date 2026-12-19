@@ -12,6 +12,7 @@ SEQUENCE = ["seq_items", "seq_kind", "seq_age_h", "seq_gap_h", "seq_anchor"]
 
 
 def mature_queries(past, catalog):
+    """Выбрать последний просмотр за шесть часов для покупателя в каждой микрокатегории и регионе."""
     return (
         past.filter((X(TIME) >= -DAY_US // 4) & (X("event_type") == "view"))
         .select(USER, ITEM, TIME)
@@ -25,6 +26,7 @@ def mature_queries(past, catalog):
 
 
 def labels(future, catalog, queries, prior):
+    """Найти уникальные первые контакты за следующие сутки с учётом каталога и исключений."""
     return (
         future.filter((X(TIME) >= 0) & (X(TIME) < DAY_US) & (X("event_type") == MSG))
         .select(USER, ITEM)
@@ -45,6 +47,7 @@ def labels(future, catalog, queries, prior):
 
 
 def sequences(past, catalog, queries):
+    """Вернуть до 32 последних действий в хронологическом порядке для входа GRU."""
 
     e = (
         past.filter(X(TIME) < 0)
@@ -58,6 +61,7 @@ def sequences(past, catalog, queries):
             )
         )
         .sort([REQUEST, TIME, ITEM, "kind"], descending=[False, True, False, True])
+        # Сначала берём последние 32 события, затем восстанавливаем порядок от старых к новым.
         .filter(pl.int_range(pl.len()).over(REQUEST) < 32)
         .sort([REQUEST, TIME, ITEM, "kind"])
         .with_columns(
@@ -80,6 +84,7 @@ def sequences(past, catalog, queries):
 
 
 def latest_catalog(past, cats=None):
+    """Восстановить метаданные объявления по последнему событию до границы среза."""
     if cats is not None:
         known = past.filter(pl.col(MICRO).is_in(cats)).select(ITEM).unique()
         past = past.join(known, on=ITEM, how="semi")

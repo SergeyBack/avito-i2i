@@ -5,6 +5,10 @@ import polars as pl
 
 
 def metrics(labels: pl.DataFrame, ranking: pl.DataFrame) -> dict[str, float | int]:
+    """Усреднить NDCG и полноту по всем запросам с целями, включая запросы без выдачи.
+
+    Строки ranking для каждого запроса должны идти в порядке показа.
+    """
     relevant = defaultdict(set)
     for req, item in labels.select("request_id", "item_id").iter_rows():
         relevant[req].add(item)

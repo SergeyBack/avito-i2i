@@ -11,11 +11,13 @@ col = pl.col
 
 
 def _top(frame, keys, score, limit):
+    """Взять первые limit объявлений по оценке внутри каждой группы."""
     ordered = frame.sort([score, "item_id"], descending=[True, False])
     return ordered.filter(pl.int_range(pl.len()).over(keys) < limit)
 
 
 def _personal(events, queries):
+    """Собрать частоты, давность действий и признак прошлого контакта для каждой пары запроса и объявления."""
     return (
         events.join(queries.select("qid", "user_id", *GROUP, "anchor_us"), on=["user_id", *GROUP])
         .sort(["qid", "ts", "item_id", "kind"])
@@ -53,6 +55,7 @@ def _personal(events, queries):
 
 
 def _popularity(events, catalog):
+    """Оценить спрос по просмотрам, сохранениям и контактам за несколько временных окон."""
     view = col("kind") == VIEW
     favorite = col("kind") == FAVORITE
     contact = col("kind") == MESSAGE
@@ -93,6 +96,7 @@ def _popularity(events, catalog):
 
 
 def _pair_counts(events, anchors):
+    """Посчитать соседние действия в пределах часа и шести позиций от последнего просмотра опоры."""
     ordered = events.sort(["user_id", *GROUP, "ts", "item_id", "kind"]).rechunk()
     positions = (
         ordered.with_row_index("pos")
@@ -160,6 +164,7 @@ def _pair_counts(events, anchors):
 
 
 def _neighbors(events, queries, items):
+    """Упорядочить соседей опоры по совместным действиям с поправкой на число просмотров."""
     anchors = queries.select("anchor_item_id").unique()
     counts = _pair_counts(events, anchors)
     weight = col("co_weight") + 5.0 * col("co_recent") + 12.0 * col("co_contacts")
@@ -170,6 +175,7 @@ def _neighbors(events, queries, items):
 
 
 def _popular_pool(items, queries, personal):
+    """Объединить популярные варианты по локации и региону с запасом на исключения."""
     local = [*GROUP, "location_id"]
     nearby = _top(items.select(*local, "item_id", "popularity"), local, "popularity", 70)
     local_pool = queries.join(nearby, on=local).select(KEY)

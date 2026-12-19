@@ -6,6 +6,7 @@ x = pl.col
 
 
 def similar_buyers(events: pl.DataFrame, queries: pl.DataFrame, personal: pl.DataFrame):
+    """Найти покупателей с общими интересами и собрать их голоса за объявления региона."""
     interests = (
         personal.join(queries.select("qid", "user_id", "anchor_item_id"), on="qid")
         .with_columns(

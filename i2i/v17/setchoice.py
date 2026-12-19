@@ -24,7 +24,10 @@ MISSING = 255
 
 
 class Choice(nn.Module):
+    """Сеть для совместной оценки кандидатов по признакам списка и последовательности действий."""
+
     def __init__(self, width, dropout=0.10):
+        """Создать GRU, преобразование признаков и слои сравнения кандидата со списком."""
         super().__init__()
         self.token = nn.Embedding(4, 8, padding_idx=0)
         self.gru = nn.GRU(11, 24, batch_first=True)
@@ -52,12 +55,15 @@ class Choice(nn.Module):
         )
 
     def forward(self, features, mask, event_numeric, event_type, match, length):
+        """Вернуть логиты формы [число запросов, длина списка] с маской для дополненных позиций."""
         process = torch.cat((self.token(event_type), event_numeric), dim=-1)
         h, _ = self.gru(process)
+        # Позиция 0 означает отсутствие события. Реальные действия нумеруются с единицы.
         padded = F.pad(h, (0, 0, 1, 0))
         final = padded[torch.arange(h.shape[0], device=h.device), length]
         aligned = padded.gather(1, match.unsqueeze(-1).expand(-1, -1, 24))
         x = self.project(features)
+        # Маска до softmax исключает дополненные позиции из весов общего представления списка.
         gates = self.gates(x).masked_fill(~mask.unsqueeze(-1), -1.0e9).softmax(dim=1)
         summary = (
             (x.view(*x.shape[:2], 4, 12) * gates.unsqueeze(-1)).sum(dim=1).flatten(start_dim=-2)
@@ -70,6 +76,7 @@ class Choice(nn.Module):
 
 
 def to_codes(data, thresholds):
+    """Заменить числа номерами квантильных интервалов, выделив пропускам отдельный код."""
     packed = np.empty(data.shape, np.uint8)
     for k in range(data.shape[1]):
         col = data[:, k]
@@ -80,6 +87,7 @@ def to_codes(data, thresholds):
 
 
 def restore_codes(v, bins=BINS):
+    """Перевести коды в диапазон от −1 до 1 и отдельно вернуть маску пропусков."""
     missing = v == MISSING
     z = 2 * v.astype(np.float32) / np.float32(bins - 1) - np.float32(1)
     z[missing] = 0
@@ -87,6 +95,7 @@ def restore_codes(v, bins=BINS):
 
 
 def train_quantile(corpus):
+    """Оценить пороги по равномерной выборке строк только из обучающих срезов."""
     stride = max(1, corpus.rows // 220_000)
     n = (corpus.rows - 1) // stride + 1
     sample = np.empty((n, len(corpus.features)), dtype=np.float32, order="F")
@@ -115,6 +124,8 @@ def train_quantile(corpus):
 
 @dataclass
 class Packed:
+    """Компактные признаки и границы полных списков вместе с историей каждого запроса."""
+
     code: np.ndarray
     items: np.ndarray
     y: np.ndarray
@@ -123,6 +134,7 @@ class Packed:
     keys: list
 
     def batch(self, pick):
+        """Собрать тензоры выбранных запросов, дополнив списки до максимальной длины в пакете."""
         length = max(self.ranges[j + 1] - self.ranges[j] for j in pick)
         f = np.zeros((len(pick), length, 3 * self.code.shape[1]), np.float32)
         mask = np.zeros((len(pick), length), bool)
@@ -154,6 +166,7 @@ class Packed:
 
     @classmethod
     def from_slice(cls, frame, names, thresholds, traces):
+        """Закодировать таблицу со смежными группами и сопоставить им последовательности покупателя."""
         req = frame[REQUEST].to_numpy()
         stops = contiguous(req)
         keys = req[stops[:-1]].tolist()
@@ -171,6 +184,7 @@ class Packed:
 
 
 def read_traces(corpus, day):
+    """Проверить длины, порядок и полноту сохранённых последовательностей действий."""
     q = corpus.meta(day, "sequence.parquet").select(REQUEST, *SEQUENCE)
     result = {}
     for req, *lists in q.iter_rows():
@@ -187,6 +201,7 @@ def read_traces(corpus, day):
 
 
 def pack_train(corpus, thresholds):
+    """Объединить закодированные срезы и убедиться, что каждый запрос целиком попал в один блок."""
 
     codes = np.empty((corpus.rows, len(corpus.features)), np.uint8)
     items = np.empty(corpus.rows, np.int32)
@@ -225,6 +240,7 @@ def pack_train(corpus, thresholds):
 
 
 def logits(net, packed):
+    """Оценить списки пакетами и вернуть по одному логиту на исходную строку без дополнений."""
     pred = np.empty(len(packed.y), np.float32)
     with torch.inference_mode():
         for step in range(0, len(packed.traces), 12):
@@ -238,12 +254,14 @@ def logits(net, packed):
 
 
 def _save_torch(obj, path):
+    """Сохранить параметры сети через временный файл для безопасного продолжения обучения."""
     tmp = path.with_suffix(".part")
     torch.save(obj, tmp)
     os.replace(tmp, path)
 
 
 def train(root, days, out, *, threads=4, epochs=7):
+    """Обучить три сети с независимой инициализацией и сохранить состояние после каждой эпохи."""
     torch.set_num_threads(threads)
     out.mkdir(parents=True, exist_ok=True)
     corpus = Corpus(root, days)
@@ -330,6 +348,7 @@ def train(root, days, out, *, threads=4, epochs=7):
                 den = y.sum(dim=1, keepdim=True)
                 pos = den[:, 0] > 0
                 rank = -(y / den.clamp(min=1) * z.log_softmax(dim=1)).sum(dim=1)
+                # При отсутствии целей в списке остаётся бинарная потеря по допустимым парам.
                 rank = rank[pos].mean() if pos.any() else z[m].mean() * 0
                 bce = F.binary_cross_entropy_with_logits(z[m], y[m], pos_weight=z.new_tensor(5.0))
                 loss = rank + 0.25 * bce

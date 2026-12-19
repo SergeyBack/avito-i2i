@@ -23,12 +23,14 @@ X = pl.col
 
 
 def _numbered(frame: pl.DataFrame) -> pl.DataFrame:
+    """Присвоить позиции внутри источника, разрешая равенство оценок по меньшему item_id."""
     return frame.sort([REQUEST, "value", ITEM], descending=[False, True, False]).with_columns(
         rank=pl.int_range(1, pl.len() + 1, dtype=pl.UInt32).over(REQUEST)
     )
 
 
 def _prepare(history, catalog, requests):
+    """Проверить опоры и разделить прошлые события и действия с активными объявлениями."""
     if catalog[ITEM].n_unique() != len(catalog) or requests[REQUEST].n_unique() != len(requests):
         raise ValueError("input catalog item or request keys are not unique")
     if requests.filter(X("anchor_view_offset_us") >= 0).height:
@@ -70,6 +72,7 @@ MICRO = "microcat_id"
 
 
 def _legal(frame, queries, catalog, prior):
+    """Оставить активные альтернативы нужного региона и микрокатегории без прошлых контактов."""
     return (
         frame.join(
             queries.select(REQUEST, USER, "anchor_item_id", *MARKET),
@@ -84,6 +87,10 @@ def _legal(frame, queries, catalog, prior):
 
 
 def build_union(history, catalog, requests, *, prior=None, cap=50):
+    """Собрать уникальные пары запроса и объявления из семи источников.
+
+    Лимит cap действует отдельно для каждого источника. Признаки сохраняют сведения о пересечениях списков.
+    """
 
     if cap < 1:
         raise ValueError("positive per-source limit required")
@@ -98,6 +105,7 @@ def build_union(history, catalog, requests, *, prior=None, cap=50):
     ids = qs.select("qid", REQUEST)
 
     def convert(x, col):
+        """Связать внутренний номер запроса с request_id и привести оценку к общей схеме."""
         return (
             x.select("qid", ITEM, X(col).cast(pl.Float32).alias("value"))
             .join(ids, on="qid", validate="m:1")
@@ -166,6 +174,7 @@ def build_union(history, catalog, requests, *, prior=None, cap=50):
     signals = []
     for name, cand in zip(SOURCES[:6], candidates):
         legal = _numbered(_legal(cand, qs, active, prior))
+        # Граф и архив тратят лимит на новые ID, но признаки сохраняются для всех совпадений.
         new = legal.join(pool, on=KEY, how="anti") if name in ("graph", "archive") else legal
         new = new.sort([REQUEST, "rank", ITEM]).filter(pl.int_range(pl.len()).over(REQUEST) < cap)
         pool = pl.concat([pool, new.select(KEY)]).unique()
@@ -222,6 +231,7 @@ def build_union(history, catalog, requests, *, prior=None, cap=50):
 
 
 def _features(name, frame):
+    """Сохранить ранг, оценку и её отношение к максимуму данного источника в запросе."""
     frm = frame.with_columns(maximum=X("value").max().over(REQUEST))
     return frm.select(
         *KEY,

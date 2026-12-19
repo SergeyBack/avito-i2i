@@ -14,6 +14,7 @@ for variable in (
 
 
 def main():
+    """Сформировать и проверить CSV для основного или расширенного набора запросов."""
     parser = argparse.ArgumentParser(description="Сформировать и проверить рекомендации Avito I2I")
     parser.add_argument("--data", type=Path, default=Path("data"), help="Папка с исходными Parquet")
     parser.add_argument("--output", type=Path, help="Путь для сохранения CSV")

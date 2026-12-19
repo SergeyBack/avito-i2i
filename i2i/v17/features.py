@@ -29,10 +29,12 @@ REQUIRED = (
 
 
 def _safe(n, d):
+    """Вернуть долю при положительном знаменателе и пропуск в остальных случаях."""
     return pl.when(d > 0).then(n / d).otherwise(None)
 
 
 def add_context(frame):
+    """Добавить девять признаков положения кандидата среди альтернатив того же запроса."""
 
     missing = set(REQUIRED) - set(frame.columns)
     if missing:
@@ -61,6 +63,7 @@ def add_context(frame):
 
 
 def names(schema):
+    """Вернуть фиксированный порядок числовых и логических признаков без идентификаторов."""
     n = [
         c
         for c, tp in schema.items()
