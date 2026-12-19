@@ -18,13 +18,14 @@ def main():
     parser.add_argument("--data", type=Path, default=Path("data"), help="Папка с исходными Parquet")
     parser.add_argument("--output", type=Path, help="Путь для сохранения CSV")
     parser.add_argument("--extra", action="store_true", help="Использовать requests_extra.parquet")
+    parser.add_argument("--models", type=Path, help="Каталог финальных весов v17")
     args = parser.parse_args()
     output = args.output or Path("answer_extra.csv" if args.extra else "answer.csv")
     if output.suffix.lower() != ".csv":
         parser.error("Укажите файл с расширением .csv")
-    from i2i.pipeline import run
+    from i2i.v17.pipeline import run
 
-    report = run(args.data, output, args.extra)
+    report = run(args.data, output, args.extra, args.models)
     print(json.dumps(report, indent=2))
 
 

@@ -88,8 +88,9 @@ def graph_pool(events, queries, personal):
     )
     penalty = np.power(5 + audience, -0.33)
     pieces = []
-    for start in range(0, len(queries), 384):
-        end = min(start + 384, len(queries))
+    block = min(384, max(1, 3_000_000 // max(1, n_people, len(items))))
+    for start in range(0, len(queries), block):
+        end = min(start + block, len(queries))
         # Два перехода по графу дают соседей, затем их объявления. Собственный голос исключаем.
         match = profiles[start:end] @ inverted
         user_rows = np.repeat(own[start:end], np.diff(match.indptr))

@@ -3,13 +3,13 @@ from math import log2
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import numpy as np
 import polars as pl
 
 from i2i.check import check
-from i2i.pipeline import run
-from i2i.ranking import top_ten
-from i2i.validation import DAY_US, make_split, metrics
+from i2i.schema import DAY_US
+from i2i.v17.dataset import labels, mature_queries
+from i2i.v17.pipeline import ordered, run, top_ten
+from i2i.validation import metrics
 
 
 def events(rows):
@@ -63,14 +63,17 @@ class RankingTests(unittest.TestCase):
                 (1, 14, DAY_US, message),
             ]
         )
-        _, _, labels = make_split(history, catalog())
-        self.assertEqual(labels.rows(), [("r_1_10", 11)])
+        past = history.filter(pl.col("event_time_offset_us") < 0)
+        anchors = mature_queries(past, catalog())
+        prior = past.filter(pl.col("event_type") == message).select("user_id", "item_id")
+        truth = labels(history, catalog(), anchors, prior)
+        self.assertEqual(truth.rows(), [("r_1_10", 11)])
 
     def test_ties_and_limit_per_request(self):
         frame = pl.DataFrame(
             {"request_id": ["a"] * 12 + ["b"], "item_id": list(range(11, -1, -1)) + [-1]}
         )
-        result = dict(top_ten(frame, np.ones(13)).iter_rows())
+        result = dict(top_ten(ordered(frame.with_columns(score=pl.lit(1.0)))).iter_rows())
         self.assertEqual(result, {"a": "0 1 2 3 4 5 6 7 8 9", "b": "-1"})
 
     def test_prediction_with_short_catalog(self):
