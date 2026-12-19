@@ -114,6 +114,24 @@ def check(data: Path, answer: Path, extra: bool = False) -> dict:
         raise ValueError(str(error)) from error
 
 
+def publish(data, output, extra, requests, results, directory):
+    ranked = (
+        pl.concat(results)
+        if results
+        else pl.DataFrame(schema={"request_id": pl.String, "item_ids": pl.String})
+    )
+    result = (
+        requests.select("request_id")
+        .join(ranked, on="request_id", how="left", validate="1:1", maintain_order="left")
+        .with_columns(pl.col("item_ids").fill_null(""))
+    )
+    draft = directory / "predictions.csv"
+    result.write_csv(draft)
+    report = check(data, draft, extra)
+    draft.replace(output)
+    return report
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Проверка файла с рекомендациями")
     parser.add_argument("--data", type=Path, required=True)

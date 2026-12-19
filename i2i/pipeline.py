@@ -6,7 +6,7 @@ import polars as pl
 from catboost import CatBoost
 
 from .activity import enrich
-from .check import check
+from .check import publish
 from .ranking import rerank, score, top_ten
 from .retrieval import candidates
 from .schema import ANCHOR, ITEM, KEY, REQUEST, USER, c
@@ -41,6 +41,8 @@ def shortlist(directory, requests):
         if queries.is_empty():
             continue
         pool = candidates(history, catalog, queries)
+        if pool.is_empty():
+            continue
         top = score(pool, base_models)
         pairs = pool.select(KEY).join(query_keys(queries), on=REQUEST)
         # Ранги для дополнительной модели считаем на широком пуле, хотя в финале нужны только 30 строк.
@@ -87,13 +89,4 @@ def run(data, output, extra=False):
                 engine="streaming"
             )
             results.append(recommend(top, history, batch, model, networks))
-        result = requests.select(REQUEST).join(
-            pl.concat(results), on=REQUEST, how="left", validate="1:1", maintain_order="left"
-        )
-        if result["item_ids"].null_count():
-            raise ValueError("Для части запросов нет предсказаний")
-        draft = directory / "predictions.csv"
-        result.write_csv(draft)
-        report = check(data, draft, extra)
-        draft.replace(output)
-        return report
+        return publish(data, output, extra, requests, results, directory)

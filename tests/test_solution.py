@@ -108,3 +108,58 @@ class RankingTests(unittest.TestCase):
             invalid.write_text("request_id,item_ids\nr_1_10,11 12\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "уже писал"):
                 check(path, invalid)
+
+
+def extra_data(path, mixed):
+    items = catalog().filter(pl.col("item_id").is_in([10, 11] if mixed else [10]))
+    items.write_parquet(path / "catalog.parquet")
+    rows = [(1, 10, -5, "view")]
+    if mixed:
+        rows.extend([(1, 11, -3, "first_text_message"), (2, 10, -2, "view")])
+    history = events(rows).join(items, on="item_id")
+    history.write_parquet(path / "history.parquet")
+    requests = (
+        history.filter(pl.col("event_type") == "view")
+        .select(
+            pl.format("r_{}_10", "user_id").alias("request_id"),
+            "user_id",
+            pl.col("item_id").alias("anchor_item_id"),
+            pl.col("event_time_offset_us").alias("anchor_view_offset_us"),
+        )
+        .sort("user_id", descending=True)
+    )
+    requests.write_parquet(path / "requests_extra.parquet")
+    return requests
+
+
+class ExtraTests(unittest.TestCase):
+    def test_only_anchor(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp)
+            extra_data(path, False)
+            answer = path / "answer.csv"
+            report = run(path, answer, extra=True)
+            self.assertEqual(report["empty"], 1)
+            self.assertEqual(pl.read_csv(answer).rows(), [("r_1_10", "")])
+
+    def test_all_contacted_and_nonempty_in_same_batch(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp)
+            extra_data(path, True)
+            answer = path / "answer.csv"
+            run(path, answer, extra=True)
+            self.assertEqual(
+                pl.read_csv(answer, infer_schema=False).rows(), [("r_2_10", "11"), ("r_1_10", "")]
+            )
+
+    def test_missing_predictions_cannot_replace_previous_file(self):
+        from i2i.check import publish
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp)
+            requests = extra_data(path, True)
+            answer = path / "answer.csv"
+            answer.write_bytes(b"previous")
+            with self.assertRaisesRegex(ValueError, "не все доступные"):
+                publish(path, answer, True, requests, [], path)
+            self.assertEqual(answer.read_bytes(), b"previous")
